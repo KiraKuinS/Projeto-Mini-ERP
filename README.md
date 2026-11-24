@@ -1,69 +1,91 @@
-# 📦 Projeto Mini-ERP: Gestão de Vendas e Estoque
+# Mini-ERP: Cadastro, Vendas e Estoque
 
-Sistema backend de gerenciamento de vendas, controle de estoque e relatórios gerenciais desenvolvido em **Python** e **SQLite**. O projeto simula a lógica de negócio de um ERP comercial, focando em integridade relacional, validação de transações e estruturação profissional de código para portfólio.
+Projeto de estudo que simula o núcleo de um ERP comercial: cadastro de clientes e produtos, venda com baixa automática de estoque e relatórios gerenciais em SQL. Feito em **Python** e **SQLite**, com foco em integridade dos dados e em regras de negócio.
 
----
+## Funcionalidades
 
-## 🚀 Funcionalidades
+- **Clientes:** cadastro com CPF/CNPJ único. Um cadastro duplicado é recusado com tratamento de erro.
+- **Validação de venda:** antes de gravar, confere se o produto existe, se a quantidade é válida e se há estoque suficiente, e devolve uma mensagem clara.
+- **Venda com transação:** registra a venda, o item e a baixa de estoque juntos. Se qualquer passo falhar, nada é gravado (`commit` / `rollback`).
+- **Relatórios em SQL:** faturamento por dia, faturamento por produto e alerta de estoque crítico.
 
-- **Gestão de Clientes:** Cadastro de clientes com tratamento de unicidade para CPF/CNPJ.
-- **Controle de Estoque Inteligente:** Validação prévia de disponibilidade, baixa automática e verificação de estoque crítico.
-- **Processamento de Vendas:** Lançamento de vendas vinculadas a itens transacionais (`INSERT` múltiplos e controle de chaves estrangeiras).
-- **Relatórios Gerenciais em SQL:** Consultas analíticas para faturamento diário, ranking de produtos mais vendidos e alertas de reposição.
+## Regras de negócio
 
----
+1. A venda só é aprovada se o estoque for maior ou igual à quantidade pedida.
+2. Aprovada: grava em `Vendas` e `Itens_Venda` e dá baixa automática no estoque.
+3. Reprovada: devolve uma mensagem de erro e **não altera nenhum dado**.
 
-## 📂 Estrutura do Repositório
+O preço vem do cadastro do produto, e não é digitado pelo operador. O preço unitário fica gravado no item, para preservar o histórico mesmo que o preço mude depois.
+
+## Modelo de dados
+
+```mermaid
+erDiagram
+    Clientes ||--o{ Vendas : realiza
+    Vendas ||--o{ Itens_Venda : contem
+    Produtos ||--o{ Itens_Venda : aparece_em
+```
+
+## Estrutura do repositório
 
 ```text
 Projeto-Mini-ERP/
 ├── src/
-│   └── vendas.py             # Script principal de regras de negócio, validações e transações de vendas
+│   └── vendas.py                  # validações, transação de venda e cadastro de clientes
 ├── sql/
-│   ├── ESTOQUE_CRITICO.sql   # Consulta SQL para alerta de itens com baixo estoque (ORDER BY ASC)
-│   ├── FATURAMENTO_DIA.sql   # Consulta SQL para faturamento agrupado por data
-│   └── FATURAMENTO_PRODUTO.sql # Consulta SQL de faturamento por produto (JOIN, GROUP BY e DESC)
-├── .gitignore                # Arquivos ignorados pelo Git (banco .db, cache, etc.)
-├── IDEA_MELHORIAS.txt        # Anotações de melhorias futuras e ideias de negócio
-└── README.md                 # Documentação oficial do projeto
-(Nota: O arquivo de banco de dados .db local não é versionado por boas práticas; a estrutura relacional e os relatórios são recriados a partir dos scripts .sql.)
+│   ├── 01_schema.sql              # criação das tabelas e relacionamentos
+│   ├── 02_dados_teste.sql         # clientes e produtos fictícios
+│   ├── ESTOQUE_CRITICO.sql        # produtos com estoque baixo
+│   ├── FATURAMENTO_DIA.sql        # faturamento agrupado por dia
+│   └── FATURAMENTO_PRODUTO.sql    # faturamento por produto (JOIN, GROUP BY)
+├── .gitignore
+├── IDEA_MELHORIAS.txt
+└── README.md
+```
 
-🛠️ Tecnologias Utilizadas
-Python 3: Lógica de aplicação, tratamento de exceções e automação de banco de dados.
+O arquivo `.db` não é versionado. Ele é recriado a partir dos scripts `.sql`.
 
-SQLite: Banco de dados relacional embarcado e leve.
+## Como executar
 
-SQL: Consultas analíticas (JOIN, GROUP BY, SUM, ORDER BY).
+Requisito: Python 3 (o módulo `sqlite3` já vem incluído).
 
-Git & GitHub: Versionamento e organização de código.
-
-⚙️ Como Executar o Projeto
-Clone o repositório:
-
-Bash
-git clone [https://github.com/KiraKuinS/Projeto-Mini-ERP.git](https://github.com/KiraKuinS/Projeto-Mini-ERP.git)
+```bash
+git clone https://github.com/KiraKuinS/Projeto-Mini-ERP.git
 cd Projeto-Mini-ERP
-Configure o Banco de Dados:
+```
 
-Utilize o DB Browser for SQLite ou o terminal para criar o banco e as tabelas com base nos arquivos da pasta sql/.
+Crie o banco (rode sempre a partir da raiz do projeto):
 
-Execute o script de vendas:
+```bash
+python -c "import sqlite3; c = sqlite3.connect('sql/mini_erp.db'); c.executescript(open('sql/01_schema.sql', encoding='utf-8').read())"
+python -c "import sqlite3; c = sqlite3.connect('sql/mini_erp.db'); c.executescript(open('sql/02_dados_teste.sql', encoding='utf-8').read())"
+```
 
-Bash
+Para testar uma venda, edite a linha dentro do bloco `if __name__ == "__main__":` no final de `src/vendas.py` e execute:
+
+```bash
 python src/vendas.py
-💡 Próximos Passos (Melhorias Futuras)
-[ ] Estoque Mínimo Dinâmico: Adicionar uma coluna de estoque mínimo individualizado na tabela de produtos.
+```
 
-[ ] Portabilidade para ADVPL / TL++: Traduzir a lógica de negócio e as consultas SQL para o ambiente TOTVS Protheus.
+Os relatórios podem ser abertos no DB Browser for SQLite, ou executados com o `sqlite3`.
 
-[ ] Camada de Interface: Desenvolver uma interface gráfica simples para agilizar o lançamento de pedidos.
+## Exemplo
 
+```python
+realizar_venda(1, 3, 2)     # (True, 'Venda realizada com sucesso')
+realizar_venda(1, 3, 100)   # (False, 'Estoque insuficiente')
+realizar_venda(1, 999, 1)   # (False, 'Produto não encontrado!')
+```
 
----
+## Limitações e próximos passos
 
-Depois de salvar o arquivo no VS Code, basta dar os comandos finais no terminal para atualizar o seu GitHub:
+- [ ] Venda com vários itens (hoje cada venda tem um item).
+- [ ] Validar o cliente em `validar_venda`, para devolver "Cliente não encontrado" em vez de uma mensagem genérica.
+- [ ] Estoque mínimo por produto (hoje o limite está fixo na consulta).
+- [ ] Testes automatizados.
+- [ ] Interface simples para o operador.
+- [ ] Tradução da lógica de venda para ADVPL / TL++ (TOTVS Protheus).
 
-```powershell
-git add README.md
-git commit -m "docs: atualiza readme com estrutura real do projeto"
-git push origin main
+## Tecnologias
+
+Python 3, SQLite, SQL (JOIN, GROUP BY, SUM, ORDER BY), Git e GitHub.
