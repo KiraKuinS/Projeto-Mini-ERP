@@ -31,11 +31,14 @@ erDiagram
 ```text
 Projeto-Mini-ERP/
 ├── src/
-│   └── vendas.py                  # validações, transação de venda e cadastro de clientes
+│   ├── vendas.py                  # validações, transação de venda e cadastro de clientes
+│   ├── interface.py               # interface simples de linha de comando para o operador
+│   └── advpl_venda.prw            # tradução da lógica de venda para ADVPL/TL++ (TOTVS Protheus)
+├── tests/
+│   └── test_vendas.py             # testes automatizados (unittest)
 ├── sql/
-│   ├── 01_schema.sql              # criação das tabelas e relacionamentos
-│   ├── 02_dados_teste.sql         # clientes e produtos fictícios
-│   ├── ESTOQUE_CRITICO.sql        # produtos com estoque baixo
+│   ├── criar_banco.sql            # criação das tabelas e relacionamentos (com estoque_minimo)
+│   ├── ESTOQUE_CRITICO.sql        # produtos com estoque baixo (usa estoque_minimo por produto)
 │   ├── FATURAMENTO_DIA.sql        # faturamento agrupado por dia
 │   └── FATURAMENTO_PRODUTO.sql    # faturamento por produto (JOIN, GROUP BY)
 ├── .gitignore
@@ -57,8 +60,7 @@ cd Projeto-Mini-ERP
 Crie o banco (rode sempre a partir da raiz do projeto):
 
 ```bash
-python -c "import sqlite3; c = sqlite3.connect('sql/mini_erp.db'); c.executescript(open('sql/01_schema.sql', encoding='utf-8').read())"
-python -c "import sqlite3; c = sqlite3.connect('sql/mini_erp.db'); c.executescript(open('sql/02_dados_teste.sql', encoding='utf-8').read())"
+python -c "import sqlite3; c = sqlite3.connect('sql/mini_erp.db'); c.executescript(open('sql/criar_banco.sql', encoding='utf-8').read())"
 ```
 
 Para testar uma venda, edite a linha dentro do bloco `if __name__ == "__main__":` no final de `src/vendas.py` e execute:
@@ -67,24 +69,62 @@ Para testar uma venda, edite a linha dentro do bloco `if __name__ == "__main__":
 python src/vendas.py
 ```
 
+Para usar a interface interativa do operador:
+
+```bash
+python src/interface.py
+```
+
+Para rodar os testes automatizados:
+
+```bash
+python -m unittest tests.test_vendas -v
+```
+
 Os relatórios podem ser abertos no DB Browser for SQLite, ou executados com o `sqlite3`.
 
 ## Exemplo
 
 ```python
-realizar_venda(1, 3, 2)     # (True, 'Venda realizada com sucesso')
-realizar_venda(1, 3, 100)   # (False, 'Estoque insuficiente')
-realizar_venda(1, 999, 1)   # (False, 'Produto não encontrado!')
+realizar_venda(1, [(3, 2)])          # (True, 'Venda realizada com sucesso')
+realizar_venda(1, [(3, 2), (5, 1)])  # (True, 'Venda com vários itens')
+realizar_venda(1, [(3, 100)])        # (False, 'Estoque insuficiente...')
+realizar_venda(999, [(3, 1)])        # (False, 'Cliente não encontrado!')
+realizar_venda(1, [(999, 1)])        # (False, 'Produto não encontrado! (ID: 999)')
 ```
 
 ## Limitações e próximos passos
 
-- [ ] Venda com vários itens (hoje cada venda tem um item).
-- [ ] Validar o cliente em `validar_venda`, para devolver "Cliente não encontrado" em vez de uma mensagem genérica.
-- [ ] Estoque mínimo por produto (hoje o limite está fixo na consulta).
-- [ ] Testes automatizados.
-- [ ] Interface simples para o operador.
-- [ ] Tradução da lógica de venda para ADVPL / TL++ (TOTVS Protheus).
+### ✅ Implementado
+
+- **Venda com vários itens** — `realizar_venda()` agora aceita uma lista de itens `[(produto_id, quantidade), ...]` e registra todos em uma única transação.
+- **Validação de cliente** — `validar_venda()` recebe `cliente_id` e retorna `"Cliente não encontrado!"` quando o cliente não existe.
+- **Estoque mínimo por produto** — coluna `estoque_minimo` adicionada à tabela `Produtos`. A consulta `ESTOQUE_CRITICO.sql` compara `quantidade_estoque <= estoque_minimo` em vez de usar um valor fixo.
+- **Testes automatizados** — `tests/test_vendas.py` com 16 testes cobrindo validações, transações, cadastro e regras de negócio.
+- **Interface simples para o operador** — `src/interface.py` com menu interativo de linha de comando, CPF/CNPJ formatado automaticamente e sistema de nota fiscal.
+- **Tradução para ADVPL/TL++** — `src/advpl_venda.prw` com a lógica de venda equivalente para TOTVS Protheus.
+
+### 🔄 Em aberto / sugestões futuras
+
+- Relatórios gerenciais executáveis diretamente do Python (não apenas scripts `.sql`).
+- Exportação de relatórios para CSV/Excel.
+- Integração com módulo financeiro (contas a receber/pagar).
+
+## Novas funcionalidades da interface
+
+### CPF/CNPJ formatado automaticamente
+Na opção **Listar clientes**, os documentos são exibidos com máscara automática:
+- CPF: `123.456.789-00`
+- CNPJ: `12.345.678/0001-90`
+
+### Sistema de Nota Fiscal
+Após realizar uma venda, o operador pode emitir a nota fiscal do estabelecimento para o cliente:
+
+- **Emissão de nota fiscal** — gera número da nota, chave de acesso (44 dígitos) e registra na tabela `NotaFiscal`
+- **Documento fiscal formatado** — exibe dados do estabelecimento, dados do cliente (com CPF/CNPJ formatado), itens com quantidades, preços unitários e subtotais, e valor total
+- **Consulta por cliente** — lista todas as vendas de um cliente com status da nota fiscal (Emitida/Pendente)
+
+A nota fiscal fica vinculada à venda através da tabela `NotaFiscal` e não pode ser emitida duas vezes para a mesma venda.
 
 ## Tecnologias
 
