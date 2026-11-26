@@ -1,4 +1,4 @@
-SELECT descricao, quantidade_estoque
+SELECT descricao, quantidade_estoque, estoque_minimo
 FROM Produtos
-WHERE quantidade_estoque <= 10
+WHERE quantidade_estoque <= estoque_minimo
 ORDER BY quantidade_estoque ASC;
