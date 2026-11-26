@@ -1,6 +1,9 @@
 import sqlite3
+import random
 
 DB_PATH = "sql/mini_erp.db"
+
+ADMIN_SENHA = "admin123"
 
 
 def _conectar():
@@ -8,6 +11,33 @@ def _conectar():
     conexao = sqlite3.connect(DB_PATH)
     conexao.execute("PRAGMA foreign_keys = ON")
     return conexao
+
+
+def validar_cpf_cnpj(cpf_cnpj):
+    """
+    Validação básica de CPF ou CNPJ.
+
+    Verifica apenas a quantidade de dígitos numéricos:
+    - CPF: exatamente 11 dígitos
+    - CNPJ: exatamente 14 dígitos
+
+    Não valida dígitos verificadores (será implementado futuramente).
+
+    Args:
+        cpf_cnpj: string com o CPF/CNPJ
+
+    Returns:
+        (True, tipo) se válido, ou (False, mensagem_erro) se inválido.
+        tipo é 'cpf' ou 'cnpj'.
+    """
+    numeros = "".join(filter(str.isdigit, str(cpf_cnpj)))
+
+    if len(numeros) == 11:
+        return True, "cpf"
+    elif len(numeros) == 14:
+        return True, "cnpj"
+    else:
+        return False, "CPF/CNPJ inválido. Deve conter 11 dígitos (CPF) ou 14 dígitos (CNPJ)."
 
 
 def buscar_produto(produto_id):
@@ -31,7 +61,12 @@ def buscar_cliente(cliente_id):
 
 
 def cadastrar_cliente(nome, cpf_cnpj):
-    """Cadastra um novo cliente. Retorna True se sucesso, False se CPF/CNPJ duplicado."""
+    """Cadastra um novo cliente. Retorna True se sucesso, False se CPF/CNPJ duplicado ou inválido."""
+    # Validação básica de CPF/CNPJ
+    valido, mensagem = validar_cpf_cnpj(cpf_cnpj)
+    if not valido:
+        return False
+
     conexao = _conectar()
     cursor = conexao.cursor()
     try:
@@ -333,8 +368,211 @@ def emitir_nota_fiscal(venda_id):
         conexao.close()
 
 
-if __name__ == "__main__":
-    # Venda com vários itens (cliente 1 compra 2 do produto 3 e 1 do produto 5)
+# ============================================================================
+# Funções de Administração (Gerenciamento de Produtos)
+# ============================================================================
+
+def autenticar_admin(senha):
+    """
+    Valida a senha de administrador.
+
+    Args:
+        senha: string com a senha
+
+    Returns:
+        True se a senha estiver correta, False caso contrário.
+    """
+    return senha == ADMIN_SENHA
+
+
+def listar_produtos_admin():
+    """
+    Lista todos os produtos com detalhes completos para administração.
+
+    Returns:
+        Lista de tuplas: (id, descricao, preco, quantidade_estoque, estoque_minimo)
+    """
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    cursor.execute(
+        "SELECT id, descricao, preco, quantidade_estoque, estoque_minimo "
+        "FROM Produtos ORDER BY id"
+    )
+    produtos = cursor.fetchall()
+
+    conexao.close()
+    return produtos
+
+
+def adicionar_produto(descricao, preco, quantidade_estoque, estoque_minimo=5):
+    """
+    Adiciona um novo produto ao catálogo.
+
+    Args:
+        descricao: descrição do produto (str)
+        preco: preço unitário (float)
+        quantidade_estoque: quantidade inicial em estoque (int)
+        estoque_minimo: estoque mínimo para alerta (int, padrão 5)
+
+    Returns:
+        (True, produto_id) se sucesso, ou (False, mensagem_erro).
+    """
+    if not descricao or not descricao.strip():
+        return False, "Descrição do produto é obrigatória."
+
+    if preco < 0:
+        return False, "Preço não pode ser negativo."
+
+    if quantidade_estoque < 0:
+        return False, "Quantidade em estoque não pode ser negativa."
+
+    if estoque_minimo < 0:
+        return False, "Estoque mínimo não pode ser negativo."
+
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    try:
+        cursor.execute(
+            "INSERT INTO Produtos (descricao, preco, quantidade_estoque, estoque_minimo) "
+            "VALUES (?, ?, ?, ?)",
+            (descricao.strip(), preco, quantidade_estoque, estoque_minimo),
+        )
+        produto_id = cursor.lastrowid
+        conexao.commit()
+        return True, produto_id
+    except sqlite3.IntegrityError:
+        conexao.rollback()
+        return False, "Erro ao adicionar produto"
+    finally:
+        conexao.close()
+
+
+def atualizar_estoque(produto_id, nova_quantidade):
+    """
+    Atualiza a quantidade em estoque de um produto.
+
+    Args:
+        produto_id: ID do produto (int)
+        nova_quantidade: nova quantidade em estoque (int)
+
+    Returns:
+        (True, mensagem) se sucesso, ou (False, mensagem_erro).
+    """
+    if nova_quantidade < 0:
+        return False, "Quantidade não pode ser negativa."
+
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM Produtos WHERE id = ?", (produto_id,))
+        if cursor.fetchone() is None:
+            return False, "Produto não encontrado."
+
+        cursor.execute(
+            "UPDATE Produtos SET quantidade_estoque = ? WHERE id = ?",
+            (nova_quantidade, produto_id),
+        )
+        conexao.commit()
+        return True, "Estoque atualizado com sucesso"
+    except sqlite3.IntegrityError:
+        conexao.rollback()
+        return False, "Erro ao atualizar estoque"
+    finally:
+        conexao.close()
+
+
+def alterar_preco(produto_id, novo_preco):
+    """
+    Altera o preço unitário de um produto.
+
+    Args:
+        produto_id: ID do produto (int)
+        novo_preco: novo preço (float)
+
+    Returns:
+        (True, mensagem) se sucesso, ou (False, mensagem_erro).
+    """
+    if novo_preco < 0:
+        return False, "Preço não pode ser negativo."
+
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM Produtos WHERE id = ?", (produto_id,))
+        if cursor.fetchone() is None:
+            return False, "Produto não encontrado."
+
+        cursor.execute(
+            "UPDATE Produtos SET preco = ? WHERE id = ?",
+            (novo_preco, produto_id),
+        )
+        conexao.commit()
+        return True, "Preço alterado com sucesso"
+    except sqlite3.IntegrityError:
+        conexao.rollback()
+        return False, "Erro ao alterar preço"
+    finally:
+        conexao.close()
+
+
+def remover_produto(produto_id):
+    """
+    Remove um produto do catálogo.
+
+    Args:
+        produto_id: ID do produto (int)
+
+    Returns:
+        (True, mensagem) se sucesso, ou (False, mensagem_erro).
+    """
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM Produtos WHERE id = ?", (produto_id,))
+        if cursor.fetchone() is None:
+            return False, "Produto não encontrado."
+
+        cursor.execute("SELECT id FROM Itens_Venda WHERE produto_id = ? LIMIT 1", (produto_id,))
+        if cursor.fetchone() is not None:
+            return False, "Não é possível remover produto vinculado a vendas existentes."
+
+        cursor.execute("DELETE FROM Produtos WHERE id = ?", (produto_id,))
+        conexao.commit()
+        return True, "Produto removido com sucesso"
+    except sqlite3.IntegrityError:
+        conexao.rollback()
+        return False, "Erro ao remover produto"
+    finally:
+        conexao.close()
+
+
+def produtos_estoque_baixo():
+    """
+    Lista produtos com estoque abaixo ou igual ao estoque mínimo.
+
+    Returns:
+        Lista de tuplas: (id, descricao, quantidade_estoque, estoque_minimo)
+    """
+    conexao = _conectar()
+    cursor = conexao.cursor()
+
+    cursor.execute(
+        "SELECT id, descricao, quantidade_estoque, estoque_minimo "
+        "FROM Produtos WHERE quantidade_estoque <= estoque_minimo "
+        "ORDER BY quantidade_estoque ASC"
+    )
+    produtos = cursor.fetchall()
+
+    conexao.close()
+    return produtos
+
+
+# Venda com vários itens (cliente 1 compra 2 do produto 3 e 1 do produto 5)
     print(realizar_venda(1, [(3, 2), (5, 1)]))   # (True, 'Venda realizada com sucesso')
 
     # Estoque insuficiente
