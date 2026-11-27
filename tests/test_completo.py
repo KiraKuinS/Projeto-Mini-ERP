@@ -1,65 +1,84 @@
-"""
-Testes abrangentes para identificar todos os erros do Mini-ERP.
-"""
-
-import unittest
-import sys
 import os
+import sqlite3
+import sys
+import tempfile
+import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import vendas
 from vendas import (
+    buscar_cliente,
+    buscar_produto,
+    buscar_vendas_cliente,
+    cadastrar_cliente,
+    calcular_total,
+    emitir_nota_fiscal,
+    obter_dados_nota_fiscal,
     realizar_venda,
     validar_venda,
-    buscar_produto,
-    buscar_cliente,
-    cadastrar_cliente,
-    buscar_vendas_cliente,
-    obter_dados_nota_fiscal,
-    emitir_nota_fiscal,
-    DB_PATH,
 )
 from interface import formatar_cpf_cnpj
 
-import sqlite3
 
+def _criar_banco_temporario():
+    """Cria um banco SQLite temporário limpo usando criar_banco.sql."""
+    schema_path = os.path.join(os.path.dirname(vendas.DB_PATH), "criar_banco.sql")
+    arquivo_temp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    arquivo_temp.close()
 
-def recriar_banco_teste():
-    """Recria o banco de teste limpo."""
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-    conn = sqlite3.connect(DB_PATH)
-    with open(os.path.join(os.path.dirname(DB_PATH), "criar_banco.sql"), 'r', encoding='utf-8') as f:
-        schema = f.read()
-    conn.executescript(schema)
+    conn = sqlite3.connect(arquivo_temp.name)
+    conn.execute("PRAGMA foreign_keys = ON")
+    with open(schema_path, "r", encoding="utf-8") as f:
+        conn.executescript(f.read())
+    conn.commit()
     conn.close()
+    return arquivo_temp.name
+
+
+class _BaseBancoIsolado(unittest.TestCase):
+    """Isola vendas.DB_PATH em um arquivo temporário a cada teste."""
+
+    def setUp(self):
+        self._db_path_original = vendas.DB_PATH
+        self._db_temp = _criar_banco_temporario()
+        vendas.DB_PATH = self._db_temp
+
+    def tearDown(self):
+        vendas.DB_PATH = self._db_path_original
+        if os.path.exists(self._db_temp):
+            try:
+                os.remove(self._db_temp)
+            except PermissionError:
+                pass
 
 
 class TestFormatoCPFCNPJ(unittest.TestCase):
     """Testes de formatação automática de CPF/CNPJ."""
 
     def test_cpf_11_digitos(self):
-        resultado = formatar_cpf_cnpj("12345678900")
-        self.assertEqual(resultado, "123.456.789-00")
+        self.assertEqual(formatar_cpf_cnpj("12345678900"), "123.456.789-00")
 
     def test_cnpj_14_digitos(self):
-        resultado = formatar_cpf_cnpj("12345678000190")
-        self.assertEqual(resultado, "12.345.678/0001-90")
+        self.assertEqual(formatar_cpf_cnpj("12345678000190"), "12.345.678/0001-90")
 
     def test_valor_invalido(self):
-        resultado = formatar_cpf_cnpj("12345")
-        self.assertEqual(resultado, "12345")
+        self.assertEqual(formatar_cpf_cnpj("12345"), "12345")
 
     def test_string_vazia(self):
-        resultado = formatar_cpf_cnpj("")
-        self.assertEqual(resultado, "")
+        self.assertEqual(formatar_cpf_cnpj(""), "")
 
 
-class TestVendaBasica(unittest.TestCase):
-    """Testes de vendas básicas."""
+class TestVendaBasica(_BaseBancoIsolado):
+    """Testes de vendas básicas e validações."""
 
-    def setUp(self):
-        recriar_banco_teste()
+    def test_buscar_produto_existente(self):
+        produto = buscar_produto(1)
+        self.assertIsNotNone(produto)
+        self.assertEqual(produto[0], 1)
+
+    def test_buscar_produto_inexistente(self):
+        self.assertIsNone(buscar_produto(9999))
 
     def test_venda_sucesso_um_item(self):
         ok, msg = realizar_venda(1, [(1, 1)])
@@ -70,6 +89,36 @@ class TestVendaBasica(unittest.TestCase):
         ok, msg = realizar_venda(1, [(1, 2), (2, 1), (5, 3)])
         self.assertTrue(ok)
         self.assertEqual(msg, "Venda realizada com sucesso")
+
+    def test_validar_venda_cliente_inexistente(self):
+        ok, msg = validar_venda(9999, [(1, 1)])
+        self.assertFalse(ok)
+        self.assertEqual(msg, "Cliente não encontrado!")
+
+    def test_validar_venda_sem_itens(self):
+        ok, msg = validar_venda(1, [])
+        self.assertFalse(ok)
+        self.assertEqual(msg, "A venda deve conter pelo menos um item.")
+
+    def test_validar_venda_produto_inexistente(self):
+        ok, msg = validar_venda(1, [(9999, 1)])
+        self.assertFalse(ok)
+        self.assertIn("Produto não encontrado", msg)
+
+    def test_validar_venda_estoque_insuficiente(self):
+        ok, msg = validar_venda(1, [(3, 100)])
+        self.assertFalse(ok)
+        self.assertIn("Estoque insuficiente", msg)
+
+    def test_validar_venda_quantidade_invalida(self):
+        ok, msg = validar_venda(1, [(1, 0)])
+        self.assertFalse(ok)
+        self.assertIn("Quantidade inválida", msg)
+
+    def test_validar_venda_valida(self):
+        ok, msg = validar_venda(1, [(1, 1)])
+        self.assertTrue(ok)
+        self.assertEqual(msg, "OK")
 
     def test_estoque_insuficiente(self):
         ok, msg = realizar_venda(1, [(3, 100)])
@@ -102,36 +151,30 @@ class TestVendaBasica(unittest.TestCase):
         self.assertEqual(msg, "A venda deve conter pelo menos um item.")
 
     def test_estoque_nao_altera_em_falha(self):
-        produto_antes = buscar_produto(3)
-        estoque_antes = produto_antes[3]
+        estoque_antes = buscar_produto(3)[3]
         realizar_venda(1, [(3, 1000)])
-        produto_depois = buscar_produto(3)
-        estoque_depois = produto_depois[3]
+        estoque_depois = buscar_produto(3)[3]
         self.assertEqual(estoque_antes, estoque_depois)
 
     def test_baixa_estoque_apos_venda(self):
-        produto_antes = buscar_produto(1)
-        estoque_antes = produto_antes[3]
+        estoque_antes = buscar_produto(1)[3]
         realizar_venda(1, [(1, 2)])
-        produto_depois = buscar_produto(1)
-        estoque_depois = produto_depois[3]
+        estoque_depois = buscar_produto(1)[3]
         self.assertEqual(estoque_depois, estoque_antes - 2)
 
+    def test_calcular_total(self):
+        self.assertEqual(calcular_total([(10.0, 2), (5.0, 3)]), 35.0)
 
-class TestCadastroCliente(unittest.TestCase):
-    """Testes de cadastro de cliente."""
 
-    def setUp(self):
-        recriar_banco_teste()
+class TestCadastroCliente(_BaseBancoIsolado):
+    """Testes de cadastro e busca de cliente."""
 
     def test_cadastro_sucesso(self):
-        resultado = cadastrar_cliente("Novo Cliente", "11.111.111/0001-11")
-        self.assertTrue(resultado)
+        self.assertTrue(cadastrar_cliente("Novo Cliente", "11.111.111/0001-11"))
 
     def test_cadastro_duplicado(self):
         cadastrar_cliente("Cliente 1", "22.222.222/0001-22")
-        resultado = cadastrar_cliente("Cliente 2", "22.222.222/0001-22")
-        self.assertFalse(resultado)
+        self.assertFalse(cadastrar_cliente("Cliente 2", "22.222.222/0001-22"))
 
     def test_buscar_cliente_existente(self):
         cliente = buscar_cliente(1)
@@ -139,31 +182,25 @@ class TestCadastroCliente(unittest.TestCase):
         self.assertEqual(cliente[1], "Maria Silva")
 
     def test_buscar_cliente_inexistente(self):
-        cliente = buscar_cliente(9999)
-        self.assertIsNone(cliente)
+        self.assertIsNone(buscar_cliente(9999))
 
 
-class TestNotaFiscal(unittest.TestCase):
-    """Testes de emissão de nota fiscal."""
-
-    def setUp(self):
-        recriar_banco_teste()
+class TestNotaFiscal(_BaseBancoIsolado):
+    """Testes de emissão e consulta de nota fiscal."""
 
     def test_emitir_nota_fiscal_sucesso(self):
-        ok, msg = realizar_venda(1, [(1, 1)])
+        ok, _ = realizar_venda(1, [(1, 1)])
         self.assertTrue(ok)
-        vendas = buscar_vendas_cliente(1)
-        venda_id = vendas[0][0]
+        venda_id = buscar_vendas_cliente(1)[0][0]
         ok, numero_nota = emitir_nota_fiscal(venda_id)
         self.assertTrue(ok)
         self.assertIsInstance(numero_nota, int)
         self.assertGreater(numero_nota, 0)
 
     def test_nota_fiscal_duplicada(self):
-        ok, msg = realizar_venda(1, [(1, 1)])
+        ok, _ = realizar_venda(1, [(1, 1)])
         self.assertTrue(ok)
-        vendas = buscar_vendas_cliente(1)
-        venda_id = vendas[0][0]
+        venda_id = buscar_vendas_cliente(1)[0][0]
         emitir_nota_fiscal(venda_id)
         ok, msg = emitir_nota_fiscal(venda_id)
         self.assertFalse(ok)
@@ -175,10 +212,9 @@ class TestNotaFiscal(unittest.TestCase):
         self.assertIn("não encontrada", msg)
 
     def test_obter_dados_nota_fiscal(self):
-        ok, msg = realizar_venda(1, [(1, 2), (3, 1)])
+        ok, _ = realizar_venda(1, [(1, 2), (3, 1)])
         self.assertTrue(ok)
-        vendas = buscar_vendas_cliente(1)
-        venda_id = vendas[0][0]
+        venda_id = buscar_vendas_cliente(1)[0][0]
         emitir_nota_fiscal(venda_id)
         dados = obter_dados_nota_fiscal(venda_id)
         self.assertIsNotNone(dados)
@@ -191,28 +227,24 @@ class TestNotaFiscal(unittest.TestCase):
         self.assertEqual(dados["valor_total"], 27.0)
 
     def test_listar_vendas_cliente_com_nota(self):
-        ok, msg = realizar_venda(1, [(1, 1)])
+        ok, _ = realizar_venda(1, [(1, 1)])
         self.assertTrue(ok)
-        vendas = buscar_vendas_cliente(1)
-        self.assertEqual(len(vendas), 1)
-        self.assertIsNone(vendas[0][3])
-        emitir_nota_fiscal(vendas[0][0])
+        vendas_lista = buscar_vendas_cliente(1)
+        self.assertEqual(len(vendas_lista), 1)
+        self.assertIsNone(vendas_lista[0][3])
+        emitir_nota_fiscal(vendas_lista[0][0])
         vendas_atualizadas = buscar_vendas_cliente(1)
         self.assertIsNotNone(vendas_atualizadas[0][3])
 
 
-class TestTransacaoIntegridade(unittest.TestCase):
+class TestTransacaoIntegridade(_BaseBancoIsolado):
     """Testes de integridade de transação (commit/rollback)."""
-
-    def setUp(self):
-        recriar_banco_teste()
 
     def test_venda_atomica(self):
         ok, msg = realizar_venda(1, [(1, 1), (3, 5)])
         self.assertFalse(ok)
         self.assertIn("Estoque insuficiente", msg)
-        produto1 = buscar_produto(1)
-        self.assertEqual(produto1[3], 18)
+        self.assertEqual(buscar_produto(1)[3], 18)
 
     def test_venda_com_item_valido_reduz_estoque(self):
         estoque_antes_prod1 = buscar_produto(1)[3]
@@ -222,14 +254,11 @@ class TestTransacaoIntegridade(unittest.TestCase):
         self.assertEqual(buscar_produto(2)[3], estoque_antes_prod2 - 3)
 
 
-class TestConsultasBanco(unittest.TestCase):
-    """Testes de consultas diretas ao banco."""
-
-    def setUp(self):
-        recriar_banco_teste()
+class TestConsultasBanco(_BaseBancoIsolado):
+    """Testes de estrutura e consultas diretas ao banco."""
 
     def test_tabela_notafiscal_existe(self):
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(vendas.DB_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='NotaFiscal'")
         resultado = cursor.fetchone()
@@ -237,7 +266,7 @@ class TestConsultasBanco(unittest.TestCase):
         self.assertIsNotNone(resultado)
 
     def test_estoque_minimo_coluna_existe(self):
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(vendas.DB_PATH)
         cursor = conn.cursor()
         cursor.execute("PRAGMA table_info(Produtos)")
         colunas = [col[1] for col in cursor.fetchall()]
@@ -245,7 +274,7 @@ class TestConsultasBanco(unittest.TestCase):
         self.assertIn("estoque_minimo", colunas)
 
     def test_consulta_estoque_critico(self):
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(vendas.DB_PATH)
         cursor = conn.cursor()
         cursor.execute(
             "SELECT descricao, quantidade_estoque, estoque_minimo "
