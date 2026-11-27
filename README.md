@@ -35,14 +35,13 @@ Projeto-Mini-ERP/
 │   ├── interface.py               # interface simples de linha de comando para o operador
 │   └── advpl_venda.prw            # tradução da lógica de venda para ADVPL/TL++ (TOTVS Protheus)
 ├── tests/
-│   └── test_vendas.py             # testes automatizados (unittest)
+│   └── test_completo.py           # testes automatizados (unittest)
 ├── sql/
 │   ├── criar_banco.sql            # criação das tabelas e relacionamentos (com estoque_minimo)
 │   ├── ESTOQUE_CRITICO.sql        # produtos com estoque baixo (usa estoque_minimo por produto)
 │   ├── FATURAMENTO_DIA.sql        # faturamento agrupado por dia
 │   └── FATURAMENTO_PRODUTO.sql    # faturamento por produto (JOIN, GROUP BY)
 ├── .gitignore
-├── IDEA_MELHORIAS.txt
 └── README.md
 ```
 
@@ -78,7 +77,7 @@ python src/interface.py
 Para rodar os testes automatizados:
 
 ```bash
-python -m unittest tests.test_vendas -v
+python -m unittest tests/test_completo.py -v
 ```
 
 Os relatórios podem ser abertos no DB Browser for SQLite, ou executados com o `sqlite3`.
@@ -100,8 +99,8 @@ realizar_venda(1, [(999, 1)])        # (False, 'Produto não encontrado! (ID: 99
 - **Venda com vários itens** — `realizar_venda()` agora aceita uma lista de itens `[(produto_id, quantidade), ...]` e registra todos em uma única transação.
 - **Validação de cliente** — `validar_venda()` recebe `cliente_id` e retorna `"Cliente não encontrado!"` quando o cliente não existe.
 - **Estoque mínimo por produto** — coluna `estoque_minimo` adicionada à tabela `Produtos`. A consulta `ESTOQUE_CRITICO.sql` compara `quantidade_estoque <= estoque_minimo` em vez de usar um valor fixo.
-- **Testes automatizados** — `tests/test_vendas.py` com 16 testes cobrindo validações, transações, cadastro e regras de negócio.
-- **Interface simples para o operador** — `src/interface.py` com menu interativo de linha de comando, CPF/CNPJ formatado automaticamente e sistema de nota fiscal.
+- **Testes automatizados** — `python tests/test_completo.py` com 37 testes cobrindo validações, transações, cadastro e regras de negócio.
+- **Interface simples para o operador** — `src/interface.py` com menu interativo de linha de comando, CPF/CNPJ formatado automaticamente e Comprovante de venda (simulação, sem validade fiscal).
 - **Tradução para ADVPL/TL++** — `src/advpl_venda.prw` com a lógica de venda equivalente para TOTVS Protheus.
 
 ### 🔄 Em aberto / sugestões futuras
@@ -120,7 +119,7 @@ Na opção **Listar clientes**, os documentos são exibidos com máscara automá
 ### Sistema de Nota Fiscal
 Após realizar uma venda, o operador pode emitir a nota fiscal do estabelecimento para o cliente:
 
-- **Emissão de nota fiscal** — gera número da nota, chave de acesso (44 dígitos) e registra na tabela `NotaFiscal`
+- **Emissão de nota fiscal** — Comprovante de venda (simulação, sem validade fiscal)
 - **Documento fiscal formatado** — exibe dados do estabelecimento, dados do cliente (com CPF/CNPJ formatado), itens com quantidades, preços unitários e subtotais, e valor total
 - **Consulta por cliente** — lista todas as vendas de um cliente com status da nota fiscal (Emitida/Pendente)
 
