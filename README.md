@@ -1,19 +1,25 @@
 # Mini-ERP: Cadastro, Vendas e Estoque
 
-Projeto de estudo que simula o núcleo de um ERP comercial: cadastro de clientes e produtos, venda com baixa automática de estoque e relatórios gerenciais em SQL. Feito em **Python** e **SQLite**, com foco em integridade dos dados e em regras de negócio.
+Projeto de estudo que simula o núcleo de um ERP comercial: cadastro de clientes e produtos, vendas com baixas automáticas de estoque e relatórios gerenciais em SQL. Feito em **Python** e **SQLite**, com foco em integridade dos dados e em regras de negócio.
 
 ## Funcionalidades
 
+- **Venda com vários itens** — `realizar_venda()` agora aceita uma lista de itens `[(produto_id, quantidade), ...]` e registra todos em uma única transação.
+- **Validação de cliente** — `validar_venda()` recebe `cliente_id` e retorna `"Cliente não encontrado!"` quando o cliente não existe.
+- **Estoque mínimo por produto** — coluna `estoque_minimo` adicionada à tabela `Produtos`. A consulta `ESTOQUE_CRITICO.sql` compara `quantidade_estoque <= estoque_minimo` em vez de usar um valor fixo.
+- **Testes automatizados** — `python -m unittest tests/test_completo.py -v` com 37 testes cobrindo validações, transações, cadastro e regras de negócio.
+- **Interface simples para o operador** — `src/interface.py` com menu interativo de linha de comando, CPF/CNPJ formatado automaticamente e Comprovante de venda (simulação, sem validade fiscal).
+- **Tradução para ADVPL/TL++** — `src/advpl_venda.prw` com a lógica de venda equivalente para TOTVS Protheus.
 - **Clientes:** cadastro com CPF/CNPJ único. Um cadastro duplicado é recusado com tratamento de erro.
-- **Validação de venda:** antes de gravar, confere se o produto existe, se a quantidade é válida e se há estoque suficiente, e devolve uma mensagem clara.
-- **Venda com transação:** registra a venda, o item e a baixa de estoque juntos. Se qualquer passo falhar, nada é gravado (`commit` / `rollback`).
+- **Validação de venda:** antes de gravar, confere se os produtos existem, se a quantidade é válida e se há estoque suficiente, e devolve uma mensagem clara.
+- **Vendas com transações:** registra as vendas, o itens e a baixa de estoque juntos. Se qualquer passo falhar, nada é gravado (`commit` / `rollback`).
 - **Relatórios em SQL:** faturamento por dia, faturamento por produto e alerta de estoque crítico.
 
 ## Regras de negócio
 
-1. A venda só é aprovada se o estoque for maior ou igual à quantidade pedida.
-2. Aprovada: grava em `Vendas` e `Itens_Venda` e dá baixa automática no estoque.
-3. Reprovada: devolve uma mensagem de erro e **não altera nenhum dado**.
+1. As vendas são aprovadas se o estoque for maior ou igual às quantidades pedidas.
+2. Aprovadas: grava em `Vendas` e `Itens_Venda` e dá baixa automática no estoque.
+3. Reprovadas: devolve uma mensagem de erro e **não altera nenhum dado**.
 
 O preço vem do cadastro do produto, e não é digitado pelo operador. O preço unitário fica gravado no item, para preservar o histórico mesmo que o preço mude depois.
 
@@ -24,6 +30,32 @@ erDiagram
     Clientes ||--o{ Vendas : realiza
     Vendas ||--o{ Itens_Venda : contem
     Produtos ||--o{ Itens_Venda : aparece_em
+
+    Clientes {
+        int id PK
+        string nome
+        string cpf_cnpj UK
+    }
+    Produtos {
+        int id PK
+        string descricao
+        float preco
+        int quantidade_estoque
+        int estoque_minimo
+    }
+    Vendas {
+        int id PK
+        int cliente_id FK
+        datetime data_venda
+        float valor_total
+    }
+    Itens_Venda {
+        int id PK
+        int venda_id FK
+        int produto_id FK
+        int quantidade
+        float preco_unitario
+    }
 ```
 
 ## Estrutura do repositório
@@ -86,22 +118,11 @@ Os relatórios podem ser abertos no DB Browser for SQLite, ou executados com o `
 
 ```python
 realizar_venda(1, [(3, 2)])          # (True, 'Venda realizada com sucesso')
-realizar_venda(1, [(3, 2), (5, 1)])  # (True, 'Venda com vários itens')
+realizar_venda(1, [(3, 2), (5, 1)])  # (True, 'Venda realizada com sucesso')
 realizar_venda(1, [(3, 100)])        # (False, 'Estoque insuficiente...')
 realizar_venda(999, [(3, 1)])        # (False, 'Cliente não encontrado!')
 realizar_venda(1, [(999, 1)])        # (False, 'Produto não encontrado! (ID: 999)')
 ```
-
-## Limitações e próximos passos
-
-### ✅ Implementado
-
-- **Venda com vários itens** — `realizar_venda()` agora aceita uma lista de itens `[(produto_id, quantidade), ...]` e registra todos em uma única transação.
-- **Validação de cliente** — `validar_venda()` recebe `cliente_id` e retorna `"Cliente não encontrado!"` quando o cliente não existe.
-- **Estoque mínimo por produto** — coluna `estoque_minimo` adicionada à tabela `Produtos`. A consulta `ESTOQUE_CRITICO.sql` compara `quantidade_estoque <= estoque_minimo` em vez de usar um valor fixo.
-- **Testes automatizados** — `python tests/test_completo.py` com 37 testes cobrindo validações, transações, cadastro e regras de negócio.
-- **Interface simples para o operador** — `src/interface.py` com menu interativo de linha de comando, CPF/CNPJ formatado automaticamente e Comprovante de venda (simulação, sem validade fiscal).
-- **Tradução para ADVPL/TL++** — `src/advpl_venda.prw` com a lógica de venda equivalente para TOTVS Protheus.
 
 ### 🔄 Em aberto / sugestões futuras
 
@@ -116,14 +137,14 @@ Na opção **Listar clientes**, os documentos são exibidos com máscara automá
 - CPF: `123.456.789-00`
 - CNPJ: `12.345.678/0001-90`
 
-### Sistema de Nota Fiscal
-Após realizar uma venda, o operador pode emitir a nota fiscal do estabelecimento para o cliente:
+### Sistema de Comprovante Fiscal
+Após realizar uma venda, o operador pode emitir o Comprovante fiscal do estabelecimento para o cliente:
 
-- **Emissão de nota fiscal** — Comprovante de venda (simulação, sem validade fiscal)
+- **Emissão do Comprovante fiscal** — Comprovante de venda (simulação, sem validade fiscal)
 - **Documento fiscal formatado** — exibe dados do estabelecimento, dados do cliente (com CPF/CNPJ formatado), itens com quantidades, preços unitários e subtotais, e valor total
-- **Consulta por cliente** — lista todas as vendas de um cliente com status da nota fiscal (Emitida/Pendente)
+- **Consulta por cliente** — lista todas as vendas de um cliente com status do Comprovante fiscal (Emitida/Pendente)
 
-A nota fiscal fica vinculada à venda através da tabela `NotaFiscal` e não pode ser emitida duas vezes para a mesma venda.
+O Comprovante fiscal fica vinculada à venda através da tabela `NotaFiscal` e não pode ser emitida duas vezes para a mesma venda.
 
 ## Tecnologias
 
