@@ -30,6 +30,7 @@ erDiagram
     Clientes ||--o{ Vendas : realiza
     Vendas ||--o{ Itens_Venda : contem
     Produtos ||--o{ Itens_Venda : aparece_em
+    Vendas ||--o| NotaFiscal : gera
 
     Clientes {
         int id PK
@@ -55,6 +56,16 @@ erDiagram
         int produto_id FK
         int quantidade
         float preco_unitario
+    }
+        NotaFiscal {
+        int id PK
+        int venda_id UK
+        int numero_nota
+        string serie
+        string chave_acesso
+        datetime data_emissao
+        float valor_total
+        string status
     }
 ```
 
